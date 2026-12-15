@@ -16,10 +16,26 @@
 6. If pack sizes or state maps changed in https://downloads.lastbook.org/manifest-v1.json, update `startos/utils.ts`.
 7. `npm ci && npm run check`, push a branch, and let the GitHub Actions build make both `.s9pk` files.
 8. Sideload and check: it starts, the health check goes green, a phone opens the .local address with the key.
+9. Merge, then release (below).
 
 ## A package-only change
 
 Keep the upstream version and bump the revision after the colon (`1.1.27:0` → `1.1.27:1`).
+
+## Releasing
+
+After the change is merged, tag `main` with the version, `v` in front and `:` turned into `_`:
+
+```bash
+git tag v1.1.27_0 origin/main && git push origin v1.1.27_0
+```
+
+The **Release** workflow builds both architectures and publishes a GitHub Release with the two `.s9pk` files, the
+release notes from `startos/versions/current.ts` and their SHA-256 hashes.
+
+Every build, release or not, is signed with the `DEV_KEY` repository secret, so every version carries the same
+signature. Its only copy outside GitHub is `~/.startos/developer.key.pem` on Jake's Mac; keep a backup. Keep
+using it, so every version can be checked against one signer.
 
 ## Building and sideloading
 

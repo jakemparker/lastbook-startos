@@ -1,0 +1,22 @@
+name: Release
+
+# Push a version tag to publish a GitHub Release with both .s9pk files attached.
+# The tag is the package version with a v in front and : turned into _, for
+# example 1.1.27:0 becomes v1.1.27_0. See UPDATING.md.
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    # Start9's shared release: builds each architecture, then creates the
+    # GitHub Release with the release notes and SHA-256 hashes. Publishing to a
+    # Start9 registry is skipped, because RELEASE_REGISTRY is not set.
+    uses: Start9Labs/start-technologies/.github/workflows/release.yml@master
+    secrets:
+      # The package's fixed signing key, kept as a repository secret.
+      DEV_KEY: ${{ secrets.DEV_KEY }}

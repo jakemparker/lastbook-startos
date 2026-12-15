@@ -17,6 +17,8 @@ https://docs.start9.com/packaging/, for structure and conventions.
 - `startos/init/` — seeds the store (and the access key) and raises the Choose Library task.
 - `startos/fileModels/store.json.ts` — the package's own settings on the `startos` volume.
 - `startos/backups.ts` — backs up `startos` only; the library downloads again after a restore.
+- `.github/workflows/` — `build.yml` (every PR and push to `main`) and `release.yml` (a `v*` tag publishes a GitHub
+  Release); both call Start9's shared workflows and sign with the `DEV_KEY` secret.
 
 ## Rules
 
