@@ -1,0 +1,17 @@
+diff --git a/server.py b/server.py
+index 1289762..9249189 100644
+--- a/server.py
++++ b/server.py
+@@ -1767,7 +1767,11 @@ class Handler(library.Handler):
+             ipaddress.ip_address(host)
+             return True
+         except ValueError:
+-            return False
++            pass
++        # StartOS package: StartOS's own proxy forwards the .local, .onion or domain name the person opened. Every one of
++        # those requests reaches this container from the proxy, never loopback, so it still needs the access key or its
++        # cookie (lan_ok). Loopback is this container alone, which no browser can reach to attempt DNS rebinding.
++        return os.environ.get('LASTBOOK_BEHIND_PROXY') == '1'
+ 
+     def origin_ok(self):
+         """A browser POST from any other page, or from a sandboxed saved page, carries a different or null Origin."""

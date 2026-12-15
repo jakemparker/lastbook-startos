@@ -1,0 +1,3 @@
+# Only the patches reach the build context; the Dockerfile fetches Lastbook itself.
+*
+!patches/
