@@ -33,7 +33,7 @@ export type Progress = {
 }
 
 const bar = (fraction: number) => {
-  const full = Math.round(Math.min(Math.max(fraction, 0), 1) * BAR_CELLS)
+  const full = Math.floor(Math.min(Math.max(fraction, 0), 1) * BAR_CELLS)
   return '▰'.repeat(full) + '▱'.repeat(BAR_CELLS - full)
 }
 
@@ -43,6 +43,9 @@ const size = (bytes: number) => {
   if (gb >= 1) return `${gb.toFixed(1)} GB`
   return `${Math.round(bytes / 1e6)} MB`
 }
+
+const speed = (bps: number) =>
+  bps >= 1e6 ? `${size(bps)}/s` : `${Math.max(1, Math.round(bps / 1e3))} KB/s`
 
 const duration = (s: number) => {
   const m = Math.ceil(s / 60)
@@ -90,7 +93,7 @@ export function describe(snap: Snapshot | null, now: number): Progress {
     return {
       result: 'failure',
       message: i18n(
-        'The download stopped: ${why}. Restart Lastbook to try again; it carries on where it left off.',
+        'The download stopped: ${why}. It tries again on the next start, carrying on where it left off.',
         {
           why: why || i18n('unknown error'),
         },
@@ -98,6 +101,14 @@ export function describe(snap: Snapshot | null, now: number): Progress {
     }
   }
   if (job.state === 'done') {
+    if (now - snap.at > STALE_S) {
+      return {
+        result: 'failure',
+        message: i18n(
+          'The download finished but the library is not in place. The Logs show why.',
+        ),
+      }
+    }
     return {
       result: 'starting',
       message: i18n('Downloaded. Opening the library'),
@@ -139,7 +150,7 @@ export function describe(snap: Snapshot | null, now: number): Progress {
       }),
     )
   } else if (item.rate_bps) {
-    parts.push(`${size(item.rate_bps)}/s`)
+    parts.push(speed(item.rate_bps))
     if (item.eta_s)
       parts.push(i18n('about ${t} left', { t: duration(item.eta_s) }))
   }

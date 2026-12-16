@@ -154,6 +154,8 @@ so a long download is not a failure.
   - *Getting ready to carry on with the download*: the saved progress is over 2 minutes old, so setup is not running;
     it carries on at the next start.
   - Failing with *The download stopped: …*: setup failed; the reason is the same as the Logs' `setup failed:` line.
+  - Failing with *The download finished but the library is not in place*: setup ended without switching the library
+    in; the Logs show why.
 
 - **Web Interface** — HTTP `GET http://localhost:8890/api/health` (loopback, no key needed), no extra grace period.
   - Still *Starting* with the `library` step running: the download is in progress; the Logs show percent and rate.
