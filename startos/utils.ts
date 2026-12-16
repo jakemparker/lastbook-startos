@@ -10,6 +10,8 @@ export const appPath = '/opt/lastbook'
 // Paths for this package's own code, which runs with the volume at this subpath.
 export const catalogSubpath = '/LastbookData/library-data/catalog.json'
 export const packJsonSubpath = '/LastbookData/pack.json'
+// Setup's progress, saved by our patch to headless_setup.py (XDG_CONFIG_HOME/Lastbook/setup).
+export const progressSubpath = '/config/Lastbook/setup/progress.json'
 
 export const accessKeyOpts = {
   charset: 'a-z,A-Z,0-9',

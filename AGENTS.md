@@ -8,8 +8,10 @@ https://docs.start9.com/packaging/, for structure and conventions.
 
 - `Dockerfile` — fetches upstream at a pinned commit, applies `patches/`, and builds the same image as upstream's
   `packaging/docker/Dockerfile`. The build context holds only `patches/` (`.dockerignore`).
-- `patches/` — the one change to upstream: `server.py` accepts StartOS's proxied host names when
-  `LASTBOOK_BEHIND_PROXY=1`. The access key is still required for every request from outside the container.
+- `patches/` — two changes to upstream: `server.py` accepts StartOS's proxied host names when
+  `LASTBOOK_BEHIND_PROXY=1` (the access key is still required for every request from outside the container), and
+  `headless_setup.py` saves setup's progress to `config/Lastbook/setup/progress.json` every few seconds.
+- `startos/downloadProgress.ts` — the Library Download health check: a text progress bar from that file.
 - `startos/manifest/` — package id, image build, volumes (`main`, `startos`), descriptions.
 - `startos/main.ts` — the `library` oneshot (upstream's `headless_setup.py install`) and the server daemon.
 - `startos/actions/` — **Choose Library** (pack and state map, before first start) and **Access Link**.
