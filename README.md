@@ -36,14 +36,14 @@ on the network through the browser.
 ## Image and Container Runtime
 
 Upstream publishes no container image, so the package builds one from a custom Dockerfile that follows upstream's own
-container build, with one patch. Everything runs in a single subcontainer.
+container build, with two patches. Everything runs in a single subcontainer.
 
 | What to Document | Value |
 |---|---|
 | Image source | Custom Dockerfile: upstream source at a pinned commit, `patches/` applied, on the official Python slim image pinned by digest |
 | Architectures | x86_64, aarch64 |
 | Entrypoint | Custom. Upstream's `entrypoint.sh` is not used: the package runs its steps as the `library` oneshot (setup) and the `primary` daemon (refuses a library holding a `library-data/tools` folder, writes the access key, then `python3 server.py --lan --port 8890`) |
-| Patch | `server.py` `host_ok()` also accepts any host name when `LASTBOOK_BEHIND_PROXY=1`, so the `.local`, `.onion` and domain names StartOS's proxy forwards work. Upstream accepts only `localhost` or a bare IP and answers anything else with 403. The access key check is unchanged. |
+| Patches | `server.py` `host_ok()` also accepts any host name when `LASTBOOK_BEHIND_PROXY=1`, so the `.local`, `.onion` and domain names StartOS's proxy forwards work. Upstream accepts only `localhost` or a bare IP and answers anything else with 403. The access key check is unchanged. `headless_setup.py` also saves setup's progress to `config/Lastbook/setup/progress.json` every few seconds, for the Library Download health check. |
 
 Subcontainers:
 
@@ -108,7 +108,8 @@ the server starts.
 1. Install raises the critical **Choose Library** task, so Lastbook cannot start until a pack is chosen.
 2. On start, the `library` oneshot runs upstream's `headless_setup.py install --pack <pack> [--map <ST>]`. It logs
    progress once a minute, resumes an interrupted download, retries a failed one, and returns at once when a library
-   is installed. The service shows as Starting for the whole download (hours for All).
+   is installed. The service shows as Starting for the whole download (hours for All); the Library Download health
+   check shows its progress.
 3. The server starts with the access key already in place; no setup wizard or account exists.
 
 ## Actions
@@ -143,8 +144,18 @@ The package raises one task, and only until a library is chosen.
 
 ## Health Checks
 
-One check, on the server; it only begins once the `library` oneshot has finished, so a long download is not a
-failure.
+Two checks. The download one runs from the start; the server one only begins once the `library` oneshot has finished,
+so a long download is not a failure.
+
+- **Library Download** — reads `config/Lastbook/setup/progress.json` every 5 seconds and shows a text bar: the step
+  (Downloading, Checking, Unpacking, Putting in place), the item (the pack's library, then any state map), percent,
+  size done and total, speed and time left. Green once `library-data/catalog.json` exists.
+  - *Getting ready to download the library*: the oneshot has not saved progress yet (it fetches the manifest first).
+  - *Getting ready to carry on with the download*: the saved progress is over 2 minutes old, so setup is not running;
+    it carries on at the next start.
+  - Failing with *The download stopped: …*: setup failed; the reason is the same as the Logs' `setup failed:` line.
+  - Failing with *The download finished but the library is not in place*: setup ended without switching the library
+    in; the Logs show why.
 
 - **Web Interface** — HTTP `GET http://localhost:8890/api/health` (loopback, no key needed), no extra grace period.
   - Still *Starting* with the `library` step running: the download is in progress; the Logs show percent and rate.
@@ -205,5 +216,6 @@ actions:
 tasks:
   - { action: choose-library, severity: critical }
 health_checks:
+  - download
   - primary
 ```

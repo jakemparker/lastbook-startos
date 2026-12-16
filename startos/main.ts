@@ -1,3 +1,4 @@
+import { downloadProgress } from './downloadProgress'
 import { storeJson } from './fileModels/store.json'
 import { i18n } from './i18n'
 import { sdk } from './sdk'
@@ -56,49 +57,62 @@ export const main = sdk.setupMain(async ({ effects }) => {
   const setupArgs = ['--pack', store.pack]
   if (store.map && store.map !== NO_MAP) setupArgs.push('--map', store.map)
 
-  return sdk.Daemons.of(effects)
-    .addOneshot('library', {
-      subcontainer,
-      exec: {
-        // Upstream's headless setup: downloads the chosen pack through
-        // Lastbook's own downloader (allow-listed hosts, pinned certificates,
-        // SHA-256 checks), unpacks it beside the old folder and switches it in
-        // with one rename. Returns at once when a library is installed, and
-        // carries on from where an interrupted download stopped.
-        command: [
-          'python3',
-          `${appPath}/packaging/docker/headless_setup.py`,
-          'install',
-          ...setupArgs,
-        ],
-        env,
-      },
-      requires: [],
-    })
-    .addDaemon('primary', {
-      subcontainer,
-      exec: {
-        command: ['sh', '-c', startServer],
-        env: {
-          ...env,
-          LASTBOOK_LAN_KEY: store.accessKey,
-          // Our patch: accept the .local, .onion and domain names StartOS's
-          // proxy forwards. Every such request still needs the access key.
-          LASTBOOK_BEHIND_PROXY: '1',
+  return (
+    sdk.Daemons.of(effects)
+      // Shown under the health checks: a bar with how much of the chosen library
+      // has downloaded, then a tick once it is in place.
+      .addHealthCheck('download', {
+        ready: {
+          display: i18n('Library Download'),
+          fn: downloadProgress,
+          gracePeriod: 0,
+          trigger: sdk.trigger.cooldownTrigger(5_000),
         },
-      },
-      ready: {
-        display: i18n('Web Interface'),
-        fn: () =>
-          sdk.healthCheck.checkWebUrl(
-            effects,
-            `http://localhost:${uiPort}/api/health`,
-            {
-              successMessage: i18n('The library is open'),
-              errorMessage: i18n('The library is not open yet'),
-            },
-          ),
-      },
-      requires: ['library'],
-    })
+        requires: [],
+      })
+      .addOneshot('library', {
+        subcontainer,
+        exec: {
+          // Upstream's headless setup: downloads the chosen pack through
+          // Lastbook's own downloader (allow-listed hosts, pinned certificates,
+          // SHA-256 checks), unpacks it beside the old folder and switches it in
+          // with one rename. Returns at once when a library is installed, and
+          // carries on from where an interrupted download stopped.
+          command: [
+            'python3',
+            `${appPath}/packaging/docker/headless_setup.py`,
+            'install',
+            ...setupArgs,
+          ],
+          env,
+        },
+        requires: [],
+      })
+      .addDaemon('primary', {
+        subcontainer,
+        exec: {
+          command: ['sh', '-c', startServer],
+          env: {
+            ...env,
+            LASTBOOK_LAN_KEY: store.accessKey,
+            // Our patch: accept the .local, .onion and domain names StartOS's
+            // proxy forwards. Every such request still needs the access key.
+            LASTBOOK_BEHIND_PROXY: '1',
+          },
+        },
+        ready: {
+          display: i18n('Web Interface'),
+          fn: () =>
+            sdk.healthCheck.checkWebUrl(
+              effects,
+              `http://localhost:${uiPort}/api/health`,
+              {
+                successMessage: i18n('The library is open'),
+                errorMessage: i18n('The library is not open yet'),
+              },
+            ),
+        },
+        requires: ['library'],
+      })
+  )
 })

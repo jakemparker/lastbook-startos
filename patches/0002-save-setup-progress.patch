@@ -1,0 +1,32 @@
+diff --git a/packaging/docker/headless_setup.py b/packaging/docker/headless_setup.py
+index af569a6..e8ffdd3 100644
+--- a/packaging/docker/headless_setup.py
++++ b/packaging/docker/headless_setup.py
+@@ -50,6 +50,19 @@ def progress(job):
+     return f'[{job["state"]}] ' + '; '.join(parts)
+ 
+ 
++def snapshot(job):
++    """StartOS package: the job as it stands, for the package's progress health check. Setup itself saves job.json only when a
++    step changes, so its byte counts lag; this file is rewritten every few seconds while setup runs."""
++    f = SETTINGS / 'setup' / 'progress.json'
++    try:
++        f.parent.mkdir(parents=True, exist_ok=True)
++        tmp = f.with_suffix('.tmp')
++        tmp.write_text(json.dumps({'at': time.time(), 'job': job}), encoding='utf-8')
++        tmp.replace(f)
++    except OSError as e:
++        log('could not save progress:', e)
++
++
+ def ours(job, target, pack_id, map_id=None, address_id=None):
+     """Whether a saved job is the one asked for now: the same target folder, pack and map, and the address search if one is named.
+     Setup keeps one job in its settings folder whatever it was for: a finished first install whose library was never opened, or
+@@ -84,6 +97,7 @@ def run(setup, start, target, pack_id, map_id=None, address_id=None):
+     last = 0
+     while True:
+         job = setup.public_job()
++        snapshot(job)
+         if job['state'] in ('done', 'failed'):
+             break
+         if time.time() - last > 60:

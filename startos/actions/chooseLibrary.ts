@@ -110,7 +110,7 @@ export const chooseLibrary = sdk.Action.withInput(
       version: '1',
       title: i18n('Library Chosen'),
       message: i18n(
-        'Start Lastbook to download the ${title} library (about ${gb} GB). It shows as Starting until the download is in place; the Logs tab shows its progress every minute. If it stops, the next start carries on where it left off.',
+        'Start Lastbook to download the ${title} library (about ${gb} GB). It shows as Starting until the download is in place; the Library Download health check shows its progress. If it stops, the next start carries on where it left off.',
         { title: p.title, gb: String(p.gb) },
       ),
       result: null,

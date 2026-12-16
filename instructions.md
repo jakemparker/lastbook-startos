@@ -22,10 +22,10 @@ internet.
    While it installs, you need about twice the library's size free on your server, because the download and the
    unpacked library sit side by side. For All, have about 800 GB free. The download is deleted once the library is
    in place.
-2. Start Lastbook. It stays on *Starting* while the library downloads, which takes hours for All. The **Logs** tab
-   shows progress once a minute. If the server restarts or the internet drops, the next start picks up where it
-   stopped.
-3. When the health check turns green, open the **Web UI**.
+2. Start Lastbook. It stays on *Starting* while the library downloads, which takes hours for All. The **Library
+   Download** health check shows a progress bar with how much has downloaded, the speed and the time left. If the
+   server restarts or the internet drops, the next start picks up where it stopped.
+3. When both health checks turn green, open the **Web UI**.
 
 ## Using Lastbook
 
