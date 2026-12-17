@@ -44,11 +44,14 @@ jobs:
           [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Bad commit '$COMMIT'"; exit 1; }
           PINNED=$(sed -n 's/^ARG LASTBOOK_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' Dockerfile)
           CURRENT=$(sed -n "s/^  version: '\([^:]*\):[0-9]*',$/\1/p" startos/versions/current.ts)
+          [ -n "$PINNED" ] && [ -n "$CURRENT" ] || { echo "::error::Could not read the pin or the version"; exit 1; }
           BRANCH="upstream-v$VERSION"
           echo "Latest $TAG at $COMMIT; pinned $PINNED (package $CURRENT)"
           SKIP=false
           if [ "$COMMIT" = "$PINNED" ] || [ "$VERSION" = "$CURRENT" ]; then
             echo "Already on $TAG."; SKIP=true
+          elif [ "$(printf '%s\n%s\n' "$CURRENT" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
+            echo "$TAG is older than the packaged $CURRENT; not going back."; SKIP=true
           elif git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
             echo "Branch $BRANCH already exists; nothing to do."; SKIP=true
           fi
@@ -63,9 +66,10 @@ jobs:
         run: |
           set -uo pipefail
           git init -q /tmp/upstream
-          git -C /tmp/upstream fetch -q --depth 1 "https://github.com/$UPSTREAM.git" "${{ steps.latest.outputs.commit }}"
-          git -C /tmp/upstream checkout -q FETCH_HEAD
-          if OUT=$(git -C /tmp/upstream apply --check --verbose "$GITHUB_WORKSPACE"/patches/*.patch 2>&1); then
+          if ! OUT=$(git -C /tmp/upstream fetch -q --depth 1 "https://github.com/$UPSTREAM.git" \
+              "${{ steps.latest.outputs.commit }}" 2>&1 && git -C /tmp/upstream checkout -q FETCH_HEAD 2>&1); then
+            echo "ok=unknown" >> "$GITHUB_OUTPUT"
+          elif OUT=$(git -C /tmp/upstream apply --check --verbose "$GITHUB_WORKSPACE"/patches/*.patch 2>&1); then
             echo "ok=true" >> "$GITHUB_OUTPUT"
           else
             echo "ok=false" >> "$GITHUB_OUTPUT"
@@ -85,6 +89,7 @@ jobs:
           COMMIT="${{ steps.latest.outputs.commit }}"
           git switch -c "${{ steps.latest.outputs.branch }}"
           sed -i "s/^ARG LASTBOOK_COMMIT=[0-9a-f]\{40\}$/ARG LASTBOOK_COMMIT=$COMMIT/" Dockerfile
+          grep -qx "ARG LASTBOOK_COMMIT=$COMMIT" Dockerfile || { echo "::error::Could not move the pin"; exit 1; }
           sed -i "s/^  version: '[^']*',$/  version: '$VERSION:0',/" startos/versions/current.ts
           NOTES="Lastbook $VERSION (upstream commit ${COMMIT:0:7}). See https://github.com/$UPSTREAM/releases/tag/${{ steps.latest.outputs.tag }}"
           python3 - "$NOTES" <<'EOF'
@@ -102,7 +107,10 @@ jobs:
           git push -q origin HEAD
 
       - name: Build the branch
+        id: build
         if: steps.latest.outputs.skip == 'false'
+        # Still open the pull request if this fails: the branch exists now, so later runs skip this release.
+        continue-on-error: true
         # A push made with this workflow's token starts no other workflow, so start the build directly.
         run: gh workflow run build.yml --ref "${{ steps.latest.outputs.branch }}"
 
@@ -112,14 +120,22 @@ jobs:
           PATCHES_OK: ${{ steps.patches.outputs.ok }}
           PATCH_LOG: ${{ steps.patches.outputs.log }}
           WATCH: ${{ steps.patches.outputs.watch }}
+          BUILD: ${{ steps.build.outcome }}
         run: |
           set -euo pipefail
           TAG="${{ steps.latest.outputs.tag }}"
           BRANCH="${{ steps.latest.outputs.branch }}"
           if [ "$PATCHES_OK" = true ]; then
             PATCH_LINE="Both patches apply to $TAG."
+          elif [ "$PATCHES_OK" = unknown ]; then
+            PATCH_LINE="**Could not fetch $TAG to check the patches.** Check them by hand, as UPDATING.md describes."
           else
             PATCH_LINE="**The patches do not apply to $TAG.** Remake them as UPDATING.md describes before merging."
+          fi
+          if [ "$BUILD" = success ]; then
+            BUILD_LINE="it was started on this branch"
+          else
+            BUILD_LINE="**it could not be started: run Build on this branch from the Actions tab**"
           fi
           cat > /tmp/body.md <<EOF
           Lastbook published [$TAG](https://github.com/$UPSTREAM/releases/tag/$TAG). This branch moves \`LASTBOOK_COMMIT\`
@@ -135,7 +151,7 @@ jobs:
 
           Before merging, follow [UPDATING.md](../blob/$BRANCH/UPDATING.md): mirror any Dockerfile or entrypoint
           change, write real release notes, check pack sizes and maps, and let the build make both \`.s9pk\` files
-          (it was started on this branch). After merging, tag \`v${{ steps.latest.outputs.version }}_0\` to release.
+          ($BUILD_LINE). After merging, tag \`v${{ steps.latest.outputs.version }}_0\` to release.
 
           <details><summary>Patch check</summary>
 
