@@ -2,6 +2,12 @@
 
 ## A new Lastbook version
 
+The **Upstream Check** workflow looks for a new Lastbook release every day. When it finds one, it pushes a branch
+`upstream-v<version>` that does steps 2 and 5 below (with placeholder release notes), checks our patches against the
+release, starts the build on that branch and opens a pull request that lists what changed in the files below. If
+Actions may not open pull requests in this repository, it opens an issue with a link to open it instead. Pick up from
+that pull request: the rest of the steps are still yours. Run it by hand from the Actions tab (**Run workflow**).
+
 1. Read the upstream changes since the pinned commit (`LASTBOOK_COMMIT` in the `Dockerfile`), especially anything in
    `packaging/docker/` (Dockerfile, entrypoint, `headless_setup.py`), `server.py`'s `host_ok` / `lan_ok`, and
    `packaging/linux/requirements_linux.txt`.

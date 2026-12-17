@@ -20,7 +20,8 @@ https://docs.start9.com/packaging/, for structure and conventions.
 - `startos/fileModels/store.json.ts` — the package's own settings on the `startos` volume.
 - `startos/backups.ts` — backs up `startos` only; the library downloads again after a restore.
 - `.github/workflows/` — `build.yml` (every PR and push to `main`) and `release.yml` (a `v*` tag publishes a GitHub
-  Release); both call Start9's shared workflows and sign with the `DEV_KEY` secret.
+  Release); both call Start9's shared workflows and sign with the `DEV_KEY` secret. `upstream-check.yml` runs daily
+  and opens a pull request (or an issue) when Lastbook publishes a new release; it never merges or releases.
 
 ## Rules
 

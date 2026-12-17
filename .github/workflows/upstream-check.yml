@@ -1,0 +1,157 @@
+name: Upstream Check
+
+# Once a day, look for a new Lastbook release. When there is one, push a branch that moves LASTBOOK_COMMIT to it and
+# sets the version to '<release>:0', build it, and open a pull request for review. Nothing merges or releases by
+# itself: follow UPDATING.md, then merge and tag.
+on:
+  schedule:
+    - cron: '17 9 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream-check
+  cancel-in-progress: false
+
+env:
+  UPSTREAM: Immortal-Protocols/lastbook
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the update branch
+      pull-requests: write # open the pull request
+      issues: write # fall back to an issue when Actions may not open pull requests
+      actions: write # start the build on the new branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+
+      - name: Find the latest Lastbook release
+        id: latest
+        run: |
+          set -euo pipefail
+          TAG=$(gh api "repos/$UPSTREAM/releases/latest" --jq .tag_name)
+          # Only a plain vX.Y.Z goes any further: it ends up in branch names, commands and the version.
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Unexpected release tag"; exit 1; }
+          VERSION="${TAG#v}"
+          COMMIT=$(gh api "repos/$UPSTREAM/commits/$TAG" --jq .sha)
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Bad commit '$COMMIT'"; exit 1; }
+          PINNED=$(sed -n 's/^ARG LASTBOOK_COMMIT=\([0-9a-f]\{40\}\)$/\1/p' Dockerfile)
+          CURRENT=$(sed -n "s/^  version: '\([^:]*\):[0-9]*',$/\1/p" startos/versions/current.ts)
+          BRANCH="upstream-v$VERSION"
+          echo "Latest $TAG at $COMMIT; pinned $PINNED (package $CURRENT)"
+          SKIP=false
+          if [ "$COMMIT" = "$PINNED" ] || [ "$VERSION" = "$CURRENT" ]; then
+            echo "Already on $TAG."; SKIP=true
+          elif git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "Branch $BRANCH already exists; nothing to do."; SKIP=true
+          fi
+          {
+            echo "tag=$TAG"; echo "version=$VERSION"; echo "commit=$COMMIT"
+            echo "pinned=$PINNED"; echo "branch=$BRANCH"; echo "skip=$SKIP"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Check our patches against the release
+        if: steps.latest.outputs.skip == 'false'
+        id: patches
+        run: |
+          set -uo pipefail
+          git init -q /tmp/upstream
+          git -C /tmp/upstream fetch -q --depth 1 "https://github.com/$UPSTREAM.git" "${{ steps.latest.outputs.commit }}"
+          git -C /tmp/upstream checkout -q FETCH_HEAD
+          if OUT=$(git -C /tmp/upstream apply --check --verbose "$GITHUB_WORKSPACE"/patches/*.patch 2>&1); then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+          { echo 'log<<PATCH_EOF'; echo "$OUT"; echo 'PATCH_EOF'; } >> "$GITHUB_OUTPUT"
+          # The files UPDATING.md says to read, changed since our pin.
+          CHANGED=$(gh api "repos/$UPSTREAM/compare/${{ steps.latest.outputs.pinned }}...${{ steps.latest.outputs.commit }}" \
+            --jq '[.files[].filename | select(test("^packaging/(docker|linux)/|^server\\.py$"))] | join("\n")' 2>/dev/null) \
+            || CHANGED='(could not compare)'
+          { echo 'watch<<WATCH_EOF'; echo "${CHANGED:-none}"; echo 'WATCH_EOF'; } >> "$GITHUB_OUTPUT"
+
+      - name: Push the update branch
+        if: steps.latest.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.latest.outputs.version }}"
+          COMMIT="${{ steps.latest.outputs.commit }}"
+          git switch -c "${{ steps.latest.outputs.branch }}"
+          sed -i "s/^ARG LASTBOOK_COMMIT=[0-9a-f]\{40\}$/ARG LASTBOOK_COMMIT=$COMMIT/" Dockerfile
+          sed -i "s/^  version: '[^']*',$/  version: '$VERSION:0',/" startos/versions/current.ts
+          NOTES="Lastbook $VERSION (upstream commit ${COMMIT:0:7}). See https://github.com/$UPSTREAM/releases/tag/${{ steps.latest.outputs.tag }}"
+          python3 - "$NOTES" <<'EOF'
+          import re, sys
+          p = 'startos/versions/current.ts'
+          s = open(p).read()
+          notes = sys.argv[1].replace('\\', '\\\\').replace("'", "\\'")
+          s, n = re.subn(r"(en_US:\s*)'(?:\\.|[^'\\])*'", lambda m: m.group(1) + "'" + notes + "'", s, count=1)
+          assert n == 1, 'release notes not found'
+          open(p, 'w').write(s)
+          EOF
+          git diff --stat
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -qam "Update Lastbook to $VERSION"
+          git push -q origin HEAD
+
+      - name: Build the branch
+        if: steps.latest.outputs.skip == 'false'
+        # A push made with this workflow's token starts no other workflow, so start the build directly.
+        run: gh workflow run build.yml --ref "${{ steps.latest.outputs.branch }}"
+
+      - name: Open the pull request
+        if: steps.latest.outputs.skip == 'false'
+        env:
+          PATCHES_OK: ${{ steps.patches.outputs.ok }}
+          PATCH_LOG: ${{ steps.patches.outputs.log }}
+          WATCH: ${{ steps.patches.outputs.watch }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.latest.outputs.tag }}"
+          BRANCH="${{ steps.latest.outputs.branch }}"
+          if [ "$PATCHES_OK" = true ]; then
+            PATCH_LINE="Both patches apply to $TAG."
+          else
+            PATCH_LINE="**The patches do not apply to $TAG.** Remake them as UPDATING.md describes before merging."
+          fi
+          cat > /tmp/body.md <<EOF
+          Lastbook published [$TAG](https://github.com/$UPSTREAM/releases/tag/$TAG). This branch moves \`LASTBOOK_COMMIT\`
+          to \`${{ steps.latest.outputs.commit }}\` and sets the version to \`${{ steps.latest.outputs.version }}:0\`.
+
+          $PATCH_LINE
+
+          Changed upstream since our pin, in the places UPDATING.md says to read:
+
+          \`\`\`
+          $WATCH
+          \`\`\`
+
+          Before merging, follow [UPDATING.md](../blob/$BRANCH/UPDATING.md): mirror any Dockerfile or entrypoint
+          change, write real release notes, check pack sizes and maps, and let the build make both \`.s9pk\` files
+          (it was started on this branch). After merging, tag \`v${{ steps.latest.outputs.version }}_0\` to release.
+
+          <details><summary>Patch check</summary>
+
+          \`\`\`
+          $PATCH_LOG
+          \`\`\`
+          </details>
+          EOF
+          TITLE="Update Lastbook to $TAG"
+          if gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file /tmp/body.md; then
+            exit 0
+          fi
+          echo "::warning::Could not open a pull request (Settings → Actions → General → 'Allow GitHub Actions to create and approve pull requests' is off). Opening an issue instead."
+          {
+            echo "Open the pull request: https://github.com/${{ github.repository }}/compare/main...$BRANCH?expand=1"
+            echo
+            cat /tmp/body.md
+          } > /tmp/issue.md
+          gh issue create --title "$TITLE" --body-file /tmp/issue.md
