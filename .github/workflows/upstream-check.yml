@@ -1,8 +1,10 @@
 name: Upstream Check
 
 # Once a day, look for a new Lastbook release. When there is one, push a branch that moves LASTBOOK_COMMIT to it and
-# sets the version to '<release>:0', build it, and open a pull request for review. Nothing merges or releases by
-# itself: follow UPDATING.md, then merge and tag.
+# sets the version to '<release>:0', build it, and open a pull request.
+# If the patches apply and that Build succeeds, merge the pull request and start Tag and Release on main.
+# A merge made with GITHUB_TOKEN does not start push workflows, so Tag and Release is started with
+# workflow_dispatch. If the patches do not apply, or Build fails, the pull request stays open for review.
 on:
   schedule:
     - cron: '17 9 * * *'
@@ -53,7 +55,9 @@ jobs:
           elif [ "$(printf '%s\n%s\n' "$CURRENT" "$VERSION" | sort -V | tail -1)" != "$VERSION" ]; then
             echo "$TAG is older than the packaged $CURRENT; not going back."; SKIP=true
           elif git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-            echo "Branch $BRANCH already exists; nothing to do."; SKIP=true
+            echo "Branch $BRANCH already exists."
+            SKIP=true
+            echo "resume=true" >> "$GITHUB_OUTPUT"
           fi
           {
             echo "tag=$TAG"; echo "version=$VERSION"; echo "commit=$COMMIT"
@@ -171,3 +175,64 @@ jobs:
             cat /tmp/body.md
           } > /tmp/issue.md
           gh issue create --title "$TITLE" --body-file /tmp/issue.md
+
+      - name: Merge a passing update and publish it
+        if: steps.latest.outputs.skip == 'false' || steps.latest.outputs.resume == 'true'
+        env:
+          PATCHES_OK: ${{ steps.patches.outputs.ok }}
+          BRANCH: ${{ steps.latest.outputs.branch }}
+          RESUME: ${{ steps.latest.outputs.resume }}
+        run: |
+          set -euo pipefail
+          if [ "${RESUME:-}" = true ]; then
+            STATE=$(gh pr list --head "$BRANCH" --base main --state all --json state --jq '.[0].state // empty')
+            if [ "$STATE" != OPEN ]; then
+              echo "Branch $BRANCH has no open pull request (state: ${STATE:-none}); nothing to do."
+              exit 0
+            fi
+            echo "Resuming open pull request on $BRANCH."
+            COMMIT=$(git fetch -q origin "$BRANCH" && git show "origin/$BRANCH:Dockerfile" | sed -n 's/^ARG LASTBOOK_COMMIT=\([0-9a-f]\{40\}\)$/\1/p')
+            [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not read the pin on $BRANCH"; exit 1; }
+            rm -rf /tmp/upstream-resume
+            git init -q /tmp/upstream-resume
+            if git -C /tmp/upstream-resume fetch -q --depth 1 "https://github.com/$UPSTREAM.git" "$COMMIT" \
+              && git -C /tmp/upstream-resume checkout -q FETCH_HEAD \
+              && git -C /tmp/upstream-resume apply --check "$GITHUB_WORKSPACE"/patches/*.patch; then
+              PATCHES_OK=true
+            else
+              PATCHES_OK=false
+            fi
+          fi
+          if [ "${PATCHES_OK:-}" != true ]; then
+            echo "Patches did not apply cleanly; leaving the pull request open for review."
+            exit 0
+          fi
+
+          RUN_ID=""
+          for _ in $(seq 1 30); do
+            RUN_ID=$(gh run list --workflow=build.yml --branch "$BRANCH" --limit 5 --json databaseId,createdAt \
+              --jq 'sort_by(.createdAt) | last | .databaseId // empty')
+            [ -n "$RUN_ID" ] && break
+            sleep 10
+          done
+          if [ -z "$RUN_ID" ]; then
+            echo "::error::No Build run found on $BRANCH; leaving the pull request open."
+            exit 1
+          fi
+          echo "Waiting for Build run $RUN_ID on $BRANCH"
+          if ! gh run watch "$RUN_ID" --exit-status; then
+            echo "Build did not pass; leaving the pull request open for review."
+            exit 0
+          fi
+
+          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -z "$PR" ]; then
+            echo "::error::No open pull request for $BRANCH; not merging."
+            exit 1
+          fi
+          gh pr merge "$PR" --merge
+          echo "Merged pull request #$PR."
+
+          # The merge used GITHUB_TOKEN, so the push to main does not start Tag and Release.
+          gh workflow run tagAndRelease.yml --ref main
+          echo "Started Tag and Release on main."
