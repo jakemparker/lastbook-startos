@@ -2,11 +2,11 @@
 
 ## A new Lastbook version
 
-The **Upstream Check** workflow looks for a new Lastbook release every day. When it finds one, it pushes a branch
-`upstream-v<version>` that does steps 2 and 5 below (with placeholder release notes), checks our patches against the
-release, starts the build on that branch and opens a pull request that lists what changed in the files below. If
-Actions may not open pull requests in this repository, it opens an issue with a link to open it instead. Pick up from
-that pull request: the rest of the steps are still yours. Run it by hand from the Actions tab (**Run workflow**).
+The **Upstream Check** workflow looks for a new Lastbook release every day, and it can be run by hand from the Actions tab (**Run workflow**). When it finds one, it pushes a branch `upstream-v<version>` that moves `LASTBOOK_COMMIT` and sets the version to `<version>:0`, checks our patches against the release, starts the build on that branch, and opens a pull request.
+
+If both patches apply and that **Build** succeeds, it merges the pull request and starts **Tag and Release** on `main`. A merge made with the workflow token does not start `push` workflows, so Tag and Release is started with `workflow_dispatch`. Tag and Release publishes the new version to the North Cape Registry named in the `RELEASE_REGISTRY` variable.
+
+If the patches do not apply, or Build fails, the pull request stays open. Fix it using the steps below, then merge it. A merge you make yourself is a normal push to `main`, so Tag and Release runs from that push.
 
 1. Read the upstream changes since the pinned commit (`LASTBOOK_COMMIT` in the `Dockerfile`), especially anything in
    `packaging/docker/` (Dockerfile, entrypoint, `headless_setup.py`), `server.py`'s `host_ok` / `lan_ok`, and
@@ -22,7 +22,9 @@ that pull request: the rest of the steps are still yours. Run it by hand from th
 6. If pack sizes or state maps changed in https://downloads.lastbook.org/manifest-v1.json, update `startos/utils.ts`.
 7. `npm ci && npm run check`, push a branch, and let the GitHub Actions build make both `.s9pk` files.
 8. Sideload and check: it starts, the health check goes green, a phone opens the .local address with the key.
-9. Merge, then release (below).
+9. Merge. Tag and Release publishes it (below).
+
+The automatic update writes short release notes that link to the upstream release. Edit them on the pull request before merging if you want different notes. If the patches do not apply, the automatic merge does not happen.
 
 ## A package-only change
 
@@ -30,18 +32,19 @@ Keep the upstream version and bump the revision after the colon (`1.1.27:0` → 
 
 ## Releasing
 
-After the change is merged, tag `main` with the version, `v` in front and `:` turned into `_`:
+This repository is public so the North Cape Registry can download the `.s9pk` files from the GitHub Release.
+
+After a change is merged to `main`, **Tag and Release** checks whether that package version is already on the registry in `REFERENCE_REGISTRY`. If it is not, it tags `main` as `v<version>_<revision>` (for example `v1.1.27_1`) and calls **Release**.
+
+**Release** builds both architectures, publishes a GitHub Release with the two `.s9pk` files, the release notes from `startos/versions/current.ts` and their SHA-256 hashes, and publishes those files to the North Cape Registry in `RELEASE_REGISTRY`.
+
+A tag pushed by hand still starts Release on its own:
 
 ```bash
-git tag v1.1.27_0 origin/main && git push origin v1.1.27_0
+git tag v1.1.27_1 origin/main && git push origin v1.1.27_1
 ```
 
-The **Release** workflow builds both architectures and publishes a GitHub Release with the two `.s9pk` files, the
-release notes from `startos/versions/current.ts` and their SHA-256 hashes.
-
-Every build, release or not, is signed with the `DEV_KEY` repository secret, so every version carries the same
-signature. Its only copy outside GitHub is `~/.startos/developer.key.pem` on Jake's Mac; keep a backup. Keep
-using it, so every version can be checked against one signer.
+Every build, release or not, is signed with the `DEV_KEY` repository secret, the North Cape Registry developer key, so every version carries the same signature.
 
 ## Building and sideloading
 

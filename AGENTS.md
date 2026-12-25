@@ -19,9 +19,15 @@ https://docs.start9.com/packaging/, for structure and conventions.
 - `startos/init/` — seeds the store (and the access key) and raises the Choose Library task.
 - `startos/fileModels/store.json.ts` — the package's own settings on the `startos` volume.
 - `startos/backups.ts` — backs up `startos` only; the library downloads again after a restore.
-- `.github/workflows/` — `build.yml` (every PR and push to `main`) and `release.yml` (a `v*` tag publishes a GitHub
-  Release); both call Start9's shared workflows and sign with the `DEV_KEY` secret. `upstream-check.yml` runs daily
-  and opens a pull request (or an issue) when Lastbook publishes a new release; it never merges or releases.
+- `.github/workflows/` — `build.yml` (every PR and push to `main`) builds both x86_64 and aarch64 packages.
+  `tagAndRelease.yml` runs on a push to `main`, and on `workflow_dispatch`, and publishes a version that is not yet
+  on the North Cape Registry. `release.yml` builds both architectures, creates the GitHub Release, and publishes to
+  the registry in `RELEASE_REGISTRY`. All of them sign with the `DEV_KEY` secret, the North Cape developer key.
+  `upstream-check.yml` runs daily. When Lastbook publishes a new release, it opens a pull request. If the patches
+  apply and Build passes, it merges that pull request and starts Tag and Release with `workflow_dispatch`, because a
+  merge made with `GITHUB_TOKEN` does not start `push` workflows. If the patches fail or Build fails, the pull
+  request stays open.
+- The repository is public so the North Cape Registry can download the GitHub Release `.s9pk` files.
 
 ## Rules
 
